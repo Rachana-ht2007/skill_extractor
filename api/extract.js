@@ -4,7 +4,13 @@ import {
   SINGLE_EXTRACTION_SCHEMA,
 } from '../src/schemas/extractionSchemas.js'
 
-const MODEL_ID = 'gemini-4-hydrogen'
+const MODELS_TO_TRY = [
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+]
+
+const RETRY_DELAYS_MS = [600, 1500]
 
 const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -133,6 +139,65 @@ function parseRequestBody(body) {
   throw new Error('Invalid request body format.')
 }
 
+function isRetryableOverloadError(err) {
+  const status = typeof err?.status === 'number' ? err.status : Number(err?.code)
+  const message = String(err?.message || '').toUpperCase()
+  const statusText = String(err?.statusText || '').toUpperCase()
+
+  return (
+    status === 503 ||
+    status === 429 ||
+    message.includes('503') ||
+    message.includes('UNAVAILABLE') ||
+    message.includes('HIGH DEMAND') ||
+    statusText.includes('UNAVAILABLE')
+  )
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function generateWithFallback(ai, requestConfig) {
+  let lastError = null
+
+  for (let modelIndex = 0; modelIndex < MODELS_TO_TRY.length; modelIndex += 1) {
+    const model = MODELS_TO_TRY[modelIndex]
+
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        const response = await ai.models.generateContent({
+          ...requestConfig,
+          model,
+        })
+
+        const rawText = response.text
+        if (!rawText) {
+          throw new Error(`Model ${model} returned an empty response.`)
+        }
+
+        return JSON.parse(rawText)
+      } catch (err) {
+        lastError = err
+        const retryable = isRetryableOverloadError(err)
+
+        if (retryable && attempt < RETRY_DELAYS_MS.length) {
+          await sleep(RETRY_DELAYS_MS[attempt])
+          continue
+        }
+
+        if (retryable && modelIndex < MODELS_TO_TRY.length - 1) {
+          break
+        }
+
+        throw err
+      }
+    }
+  }
+
+  throw lastError || new Error('Failed to extract skills from job description.')
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
@@ -183,8 +248,7 @@ export default async function handler(req, res) {
 
   try {
     const ai = new GoogleGenAI({ apiKey })
-    const response = await ai.models.generateContent({
-      model: MODEL_ID,
+    const extracted = await generateWithFallback(ai, {
       contents: [{ role: 'user', parts }],
       config: {
         systemInstruction,
@@ -194,12 +258,6 @@ export default async function handler(req, res) {
       },
     })
 
-    const rawText = response.text
-    if (!rawText) {
-      return res.status(502).json({ error: 'Model returned an empty response.' })
-    }
-
-    const extracted = JSON.parse(rawText)
     return res.status(200).json(extracted)
   } catch (err) {
     console.error('Extraction failed:', err)
