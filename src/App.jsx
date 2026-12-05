@@ -1637,13 +1637,7 @@ export function App() {
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        exportToDocx({
-                          mode: activeResultMode,
-                          result: activeResult,
-                          prefs,
-                        })
-                      }
+                      onClick={() => exportToDocx(activeResultMode, activeResult)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-700/20 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
                     >
                       <FileDown className="h-3.5 w-3.5 text-[#0284C7]" />
@@ -1651,13 +1645,7 @@ export function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        exportToPdf({
-                          mode: activeResultMode,
-                          result: activeResult,
-                          prefs,
-                        })
-                      }
+                      onClick={() => exportToPdf(activeResultMode, activeResult)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-[#059669]/25 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
                     >
                       <FileDown className="h-3.5 w-3.5 text-[#059669]" />
