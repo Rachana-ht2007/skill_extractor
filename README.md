@@ -1,5 +1,38 @@
 # React + Vite
 
+## Local development
+
+The Vite development server includes a local `/api/extract` handler, so use it
+instead of `vite preview` for extraction testing. The handler reads
+`GEMINI_API_KEY` from `.env.local` or `.env`; both files are ignored by Git.
+Keep this server-only key out of `VITE_` variables.
+
+1. Add `GEMINI_API_KEY=your-key` to the root `.env.local` file.
+2. In the VS Code terminal, start the app:
+
+   ```powershell
+   npm install
+   npm run dev
+   ```
+
+3. In a second terminal, submit a single sample job description:
+
+   ```powershell
+   $body = @{
+     mode = "single"
+     promptText = "Senior Software Engineer. Required: React, TypeScript, Node.js, and PostgreSQL. Must have 5 years of experience. Strong communication and collaboration skills preferred."
+     files = @()
+   } | ConvertTo-Json -Depth 5
+
+   Invoke-RestMethod -Uri "http://localhost:5173/api/extract" `
+     -Method Post `
+     -ContentType "application/json" `
+     -Body $body
+   ```
+
+The API response is the extracted result object. The browser app sends the same
+request to `/api/extract` and renders that response.
+
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
 Currently, two official plugins are available:

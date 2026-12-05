@@ -922,9 +922,9 @@ export function App() {
         throw new Error(data?.error || 'Extraction request failed')
       }
 
-      setActiveResult(data.result)
+      setActiveResult(data)
       setActiveResultMode(mode)
-      await persistHistoryEntry(mode, data.result)
+      await persistHistoryEntry(mode, data)
     } catch (err) {
       setExtractError(err?.message || 'Unable to extract skills.')
     } finally {
