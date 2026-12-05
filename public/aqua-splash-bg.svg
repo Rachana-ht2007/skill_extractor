@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="baseSky" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF8FA" />
+      <stop offset="50%" stop-color="#F2FAF8" />
+      <stop offset="100%" stop-color="#E7F5F9" />
+    </linearGradient>
+
+    <radialGradient id="aquaBloomTopLeft" cx="15%" cy="14%" r="55%">
+      <stop offset="0%" stop-color="#67E8F9" stop-opacity="0.42" />
+      <stop offset="55%" stop-color="#BAE6FD" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#EEF8FA" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="sageBloomRight" cx="88%" cy="22%" r="52%">
+      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.44" />
+      <stop offset="55%" stop-color="#CCFBF1" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#F2FAF8" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glacierBloomBottom" cx="46%" cy="92%" r="58%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.34" />
+      <stop offset="60%" stop-color="#99F6E4" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#F2FAF8" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="splashSweepOne" x1="0%" y1="10%" x2="100%" y2="90%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.22" />
+      <stop offset="48%" stop-color="#38BDF8" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#34D399" stop-opacity="0.2" />
+    </linearGradient>
+
+    <linearGradient id="splashSweepTwo" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A7F3D0" stop-opacity="0.3" />
+      <stop offset="55%" stop-color="#67E8F9" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.14" />
+    </linearGradient>
+
+    <linearGradient id="waveHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <filter id="softBlur" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="42" />
+    </filter>
+
+    <filter id="gentleBlur" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="16" />
+    </filter>
+  </defs>
+
+  <!-- Airy Aqua-Sage Base -->
+  <rect width="1920" height="1080" fill="url(#baseSky)" />
+
+  <!-- Soft Atmospheric Blooms -->
+  <rect width="1920" height="1080" fill="url(#aquaBloomTopLeft)" />
+  <rect width="1920" height="1080" fill="url(#sageBloomRight)" />
+  <rect width="1920" height="1080" fill="url(#glacierBloomBottom)" />
+
+  <!-- Organic Layered Splash Sweeps -->
+  <path
+    d="M-120,280 C240,90 560,390 930,240 C1280,98 1560,-20 2040,190 L2040,560 C1660,410 1320,560 960,440 C580,315 260,550 -120,460 Z"
+    fill="url(#splashSweepOne)"
+    filter="url(#gentleBlur)"
+  />
+
+  <path
+    d="M-100,760 C280,580 610,830 980,690 C1370,542 1650,740 2040,540 L2040,1140 L-100,1140 Z"
+    fill="url(#splashSweepTwo)"
+    filter="url(#gentleBlur)"
+  />
+
+  <!-- Crisp Studio Splash Arcs -->
+  <path
+    d="M1120,-60 C1320,160 1240,420 1480,560 C1690,680 1840,510 1980,640 L1980,-60 Z"
+    fill="#22D3EE"
+    fill-opacity="0.11"
+    filter="url(#softBlur)"
+  />
+
+  <path
+    d="M-80,920 C220,760 440,630 760,720 C1060,805 1350,950 1760,820 C1860,788 1930,750 1980,720"
+    fill="none"
+    stroke="url(#waveHighlight)"
+    stroke-width="4"
+  />
+
+  <path
+    d="M-60,360 C310,200 620,420 980,295 C1320,175 1620,320 1980,180"
+    fill="none"
+    stroke="url(#waveHighlight)"
+    stroke-width="3"
+  />
+
+  <path
+    d="M180,980 C520,840 840,940 1190,820 C1490,715 1740,860 1960,790"
+    fill="none"
+    stroke="#06B6D4"
+    stroke-opacity="0.14"
+    stroke-width="2"
+  />
+
+  <!-- Translucent Aqua & Sage Splash Droplets -->
+  <circle cx="290" cy="210" r="46" fill="#67E8F9" fill-opacity="0.22" />
+  <circle cx="348" cy="170" r="14" fill="#FFFFFF" fill-opacity="0.55" />
+  <circle cx="1520" cy="240" r="64" fill="#A7F3D0" fill-opacity="0.28" />
+  <circle cx="1585" cy="195" r="18" fill="#FFFFFF" fill-opacity="0.5" />
+  <circle cx="1440" cy="790" r="52" fill="#7DD3FC" fill-opacity="0.24" />
+  <circle cx="1392" cy="748" r="15" fill="#99F6E4" fill-opacity="0.45" />
+  <circle cx="620" cy="840" r="38" fill="#CCFBF1" fill-opacity="0.38" />
+  <circle cx="1080" cy="170" r="26" fill="#BAE6FD" fill-opacity="0.36" />
+</svg>
