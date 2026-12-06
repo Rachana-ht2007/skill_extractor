@@ -66,11 +66,9 @@ skill_extractor/
 └── package.json
 
 ## Local Setup & Running Instructions
-
-### 1. Clone and Install Dependencies
+### 1. Install Dependencies
 
 ```bash
-git clone [https://github.com/Rachana-ht2007/skill_extractor.git](https://github.com/Rachana-ht2007/skill_extractor.git)
 cd skill_extractor
 npm install
 
