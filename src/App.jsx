@@ -649,8 +649,12 @@ export function App() {
     ]).then(([{ data: histData, error: histError }, { data: prefData, error: prefError }]) => {
       if (cancelled) return
 
-      if (!histError && Array.isArray(histData)) {
+      if (histError) {
+        console.error('Supabase extraction_history load error:', histError)
+        setHistoryItems(loadLocalJson(LOCAL_HISTORY_KEY, []))
+      } else if (Array.isArray(histData) && histData.length > 0) {
         setHistoryItems(histData)
+        saveLocalJson(LOCAL_HISTORY_KEY, histData)
       } else {
         setHistoryItems(loadLocalJson(LOCAL_HISTORY_KEY, []))
       }
@@ -778,6 +782,12 @@ export function App() {
       created_at: new Date().toISOString(),
     }
 
+    setHistoryItems((prev) => {
+      const next = [entry, ...prev].slice(0, 40)
+      saveLocalJson(LOCAL_HISTORY_KEY, next)
+      return next
+    })
+
     if (supabase && user) {
       const { data, error } = await supabase
         .from('extraction_history')
@@ -790,17 +800,19 @@ export function App() {
         .select()
         .single()
 
-      if (!error && data) {
-        setHistoryItems((prev) => [data, ...prev])
+      if (error) {
+        console.error('Supabase extraction_history insert error:', error)
         return
       }
-    }
 
-    setHistoryItems((prev) => {
-      const next = [entry, ...prev].slice(0, 40)
-      saveLocalJson(LOCAL_HISTORY_KEY, next)
-      return next
-    })
+      if (data) {
+        setHistoryItems((prev) => {
+          const updated = [data, ...prev.filter((item) => item.id !== entry.id)].slice(0, 40)
+          saveLocalJson(LOCAL_HISTORY_KEY, updated)
+          return updated
+        })
+      }
+    }
   }
 
   const deleteHistoryEntry = async (id, e) => {
