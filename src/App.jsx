@@ -2224,6 +2224,3 @@ export function App() {
 }
 
 export default App
-
-
-Would you like to check anything else on this page, or move on to preparing your presentation slides or demo walkthrough?
