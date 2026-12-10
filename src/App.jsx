@@ -8,16 +8,19 @@ import {
 } from 'framer-motion'
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Columns3,
+  Database,
   FileDown,
   FileText,
   GraduationCap,
   Image as ImageIcon,
   Loader2,
   LogOut,
+  Mail,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -28,6 +31,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react'
@@ -36,7 +40,6 @@ import { SAMPLE_JDS } from './data/sampleJds.js'
 import { supabase } from './lib/supabase.js'
 import { exportToDocx, exportToPdf } from './utils/exportReports.js'
 
-const LOCAL_HISTORY_KEY = 'glacier_skill_extractor_history_v1'
 const LOCAL_PREFS_KEY = 'glacier_skill_extractor_prefs_v1'
 
 const DEFAULT_PREFS = {
@@ -47,6 +50,12 @@ const DEFAULT_PREFS = {
 
 const ACCEPTED_FILE_TYPES =
   '.pdf,.docx,.txt,.md,image/png,image/jpeg,image/webp,image/gif'
+
+function getHistoryStorageKey(userId) {
+  return userId
+    ? `glacier_skill_extractor_history_user_${userId}`
+    : 'glacier_skill_extractor_history_guest_v1'
+}
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -577,6 +586,7 @@ export function App() {
   const [authError, setAuthError] = useState('')
   const [emailLoading, setEmailLoading] = useState(false)
 
+  const [activeView, setActiveView] = useState('extractor')
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [drawerOpen, setDrawerOpen] = useState(false)
 
@@ -593,9 +603,7 @@ export function App() {
   const [activeResult, setActiveResult] = useState(null)
   const [activeResultMode, setActiveResultMode] = useState('single')
 
-  const [historyItems, setHistoryItems] = useState(() =>
-    loadLocalJson(LOCAL_HISTORY_KEY, []),
-  )
+  const [historyItems, setHistoryItems] = useState([])
   const [historySearch, setHistorySearch] = useState('')
 
   const [prefs, setPrefs] = useState(() => loadLocalJson(LOCAL_PREFS_KEY, DEFAULT_PREFS))
@@ -604,6 +612,7 @@ export function App() {
 
   const user = session?.user ?? null
   const isEntered = Boolean(user || guestMode)
+  const historyStorageKey = getHistoryStorageKey(user?.id)
 
   useEffect(() => {
     if (!supabase) {
@@ -631,8 +640,14 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !user) return
+    if (!isEntered) return
     let cancelled = false
+
+    const localItems = loadLocalJson(historyStorageKey, [])
+    setHistoryItems(localItems)
+    setActiveResult(null)
+
+    if (!supabase || !user) return
 
     Promise.all([
       supabase
@@ -651,32 +666,34 @@ export function App() {
 
       if (histError) {
         console.error('Supabase extraction_history load error:', histError)
-        setHistoryItems(loadLocalJson(LOCAL_HISTORY_KEY, []))
-      } else if (Array.isArray(histData) && histData.length > 0) {
-        setHistoryItems(histData)
-        saveLocalJson(LOCAL_HISTORY_KEY, histData)
-      } else {
-        setHistoryItems(loadLocalJson(LOCAL_HISTORY_KEY, []))
+      } else if (Array.isArray(histData)) {
+        const ownedRows = histData.filter((row) => row.user_id === user.id)
+        setHistoryItems(ownedRows)
+        saveLocalJson(historyStorageKey, ownedRows)
       }
 
       if (!prefError && prefData) {
-        setPrefs({
+        const nextPrefs = {
           target_role: prefData.target_role || DEFAULT_PREFS.target_role,
           user_mode: prefData.user_mode || DEFAULT_PREFS.user_mode,
           known_skills: Array.isArray(prefData.known_skills)
             ? prefData.known_skills
             : DEFAULT_PREFS.known_skills,
-        })
+        }
+        setPrefs(nextPrefs)
+        saveLocalJson(LOCAL_PREFS_KEY, nextPrefs)
       }
     })
 
     return () => {
       cancelled = true
     }
-  }, [user])
+  }, [isEntered, user?.id, historyStorageKey])
 
   const enterGuestDemo = () => {
-    setHistoryItems(loadLocalJson(LOCAL_HISTORY_KEY, []))
+    setActiveView('extractor')
+    setActiveResult(null)
+    setHistoryItems(loadLocalJson(getHistoryStorageKey(null), []))
     setPrefs(loadLocalJson(LOCAL_PREFS_KEY, DEFAULT_PREFS))
     setGuestMode(true)
   }
@@ -723,7 +740,9 @@ export function App() {
       await supabase.auth.signOut()
     }
     setGuestMode(false)
+    setActiveView('extractor')
     setActiveResult(null)
+    setHistoryItems([])
   }
 
   const savePreferences = async (nextPrefs) => {
@@ -776,6 +795,7 @@ export function App() {
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
           : `${Date.now()}`,
+      user_id: user?.id || null,
       mode: entryMode,
       title: deriveHistoryTitle(entryMode, result),
       result,
@@ -784,7 +804,7 @@ export function App() {
 
     setHistoryItems((prev) => {
       const next = [entry, ...prev].slice(0, 40)
-      saveLocalJson(LOCAL_HISTORY_KEY, next)
+      saveLocalJson(historyStorageKey, next)
       return next
     })
 
@@ -807,8 +827,11 @@ export function App() {
 
       if (data) {
         setHistoryItems((prev) => {
-          const updated = [data, ...prev.filter((item) => item.id !== entry.id)].slice(0, 40)
-          saveLocalJson(LOCAL_HISTORY_KEY, updated)
+          const updated = [
+            data,
+            ...prev.filter((item) => item.id !== entry.id),
+          ].slice(0, 40)
+          saveLocalJson(historyStorageKey, updated)
           return updated
         })
       }
@@ -826,12 +849,24 @@ export function App() {
     }
     setHistoryItems((prev) => {
       const next = prev.filter((item) => item.id !== id)
-      saveLocalJson(LOCAL_HISTORY_KEY, next)
+      saveLocalJson(historyStorageKey, next)
       return next
     })
   }
 
+  const clearCurrentUserHistory = async () => {
+    if (supabase && user) {
+      await supabase
+        .from('extraction_history')
+        .delete()
+        .eq('user_id', user.id)
+    }
+    setHistoryItems([])
+    saveLocalJson(historyStorageKey, [])
+  }
+
   const handleNewAction = (targetMode) => {
+    setActiveView('extractor')
     setMode(targetMode)
     setActiveResult(null)
     setExtractError('')
@@ -1301,6 +1336,7 @@ export function App() {
                 <div
                   key={item.id}
                   onClick={() => {
+                    setActiveView('extractor')
                     setActiveResult(item.result)
                     setActiveResultMode(item.mode || 'single')
                     setMode(item.mode || 'single')
@@ -1311,6 +1347,7 @@ export function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
+                      setActiveView('extractor')
                       setActiveResult(item.result)
                       setActiveResultMode(item.mode || 'single')
                       setMode(item.mode || 'single')
@@ -1342,14 +1379,25 @@ export function App() {
 
         <div className="border-t border-slate-900/8 bg-white/55 p-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() =>
+                setActiveView((prev) =>
+                  prev === 'account' ? 'extractor' : 'account',
+                )
+              }
+              className="min-w-0 flex-1 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/80"
+              title="Open Account & User History page"
+            >
               <p className="truncate text-xs font-semibold text-slate-800">
                 {user ? user.email : 'Guest Demo'}
               </p>
-              <p className="text-[11px] text-slate-500">
-                {user ? 'Synced with Supabase' : 'Local session'}
+              <p className="text-[11px] font-medium text-[#0284C7]">
+                {activeView === 'account'
+                  ? 'Viewing Account Page'
+                  : 'Open Account & History →'}
               </p>
-            </div>
+            </button>
             <button
               type="button"
               onClick={handleSignOut}
@@ -1381,10 +1429,11 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
+                  setActiveView('extractor')
                   setMode('single')
                   setExtractError('')
                 }}
-                className={`rounded-lg px-3.5 py-1.5 transition ${mode === 'single'
+                className={`rounded-lg px-3.5 py-1.5 transition ${activeView === 'extractor' && mode === 'single'
                     ? 'bg-[#0284C7] text-white shadow-2xs'
                     : 'text-slate-700 hover:bg-white/70'
                   }`}
@@ -1394,15 +1443,26 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
+                  setActiveView('extractor')
                   setMode('compare')
                   setExtractError('')
                 }}
-                className={`rounded-lg px-3.5 py-1.5 transition ${mode === 'compare'
+                className={`rounded-lg px-3.5 py-1.5 transition ${activeView === 'extractor' && mode === 'compare'
                     ? 'bg-[#0D9488] text-white shadow-2xs'
                     : 'text-slate-700 hover:bg-white/70'
                   }`}
               >
                 Compare 2 JDs
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('account')}
+                className={`rounded-lg px-3.5 py-1.5 transition ${activeView === 'account'
+                    ? 'bg-[#059669] text-white shadow-2xs'
+                    : 'text-slate-700 hover:bg-white/70'
+                  }`}
+              >
+                Account & History
               </button>
             </div>
           </div>
@@ -1420,408 +1480,595 @@ export function App() {
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-8">
-          <section className="space-y-4">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#06B6D4]/30 bg-white/80 px-3 py-1 text-xs font-semibold text-[#0284C7] shadow-2xs">
-              <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
-              <span>Structured Skill Extraction</span>
-            </span>
-
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-              Extract & Prioritize Every JD Skill
-            </h1>
-
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-700">
-              Upload PDFs, DOCX files, screenshots, or paste job descriptions.
-              Click any extracted 3D card to inspect its verbatim{' '}
-              <code className="rounded bg-white/85 px-1.5 py-0.5 text-xs font-semibold text-[#0284C7]">
-                evidence_quote
-              </code>{' '}
-              and export polished DOCX or PDF reports.
-            </p>
-
-            <CapabilityBadges compact />
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-xs font-semibold text-slate-600">
-                Quick-load sample:
-              </span>
-              {SAMPLE_JDS.map((sample, idx) => (
-                <div key={sample.id} className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleLoadSample(sample, idx === 0 ? 'A' : 'B')
-                    }
-                    className="rounded-xl border border-cyan-700/20 bg-white/85 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition hover:border-[#0284C7] hover:bg-white"
-                  >
-                    {sample.label}
-                  </button>
-                  {mode === 'compare' && (
-                    <button
-                      type="button"
-                      onClick={() => handleLoadSample(sample, 'B')}
-                      className="rounded-xl border border-[#0D9488]/25 bg-[#ECFDF5]/85 px-2.5 py-1.5 text-[11px] font-semibold text-[#0D9488] transition hover:bg-[#DCFCE7]"
-                      title={`Load ${sample.label} into JD B`}
-                    >
-                      as JD B
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <form onSubmit={handleExtract} className="space-y-5">
-            {mode === 'single' ? (
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Paste Job Description Text
-                  </label>
-                  <textarea
-                    rows={7}
-                    value={singleText}
-                    onChange={(e) => setSingleText(e.target.value)}
-                    placeholder="Paste role overview, requirements, and qualifications here..."
-                    className="w-full rounded-2xl border border-cyan-700/20 bg-white/80 p-4 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white/95 focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Or Upload Multi-Format Files
-                  </label>
-                  <FileDropZone
-                    label="Attach Job Description Files"
-                    files={singleFiles}
-                    onAddFiles={(incoming) =>
-                      setSingleFiles((prev) => [...prev, ...incoming])
-                    }
-                    onRemoveFile={(idx) =>
-                      setSingleFiles((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                  />
-                </div>
+        {activeView === 'account' ? (
+          <main className="mx-auto w-full max-w-5xl flex-1 space-y-6 px-4 py-8 sm:px-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669]/25 bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+                  <UserCheck className="h-3.5 w-3.5" />
+                  <span>User Profile & Private History</span>
+                </span>
+                <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-900">
+                  Account & Saved Extractions
+                </h1>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                <div className="space-y-3">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#0284C7]">
-                    Job Description A
-                  </label>
-                  <textarea
-                    rows={5}
-                    value={jdAText}
-                    onChange={(e) => setJdAText(e.target.value)}
-                    placeholder="Paste JD A text here..."
-                    className="w-full rounded-2xl border border-cyan-700/20 bg-white/80 p-3.5 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white/95 focus:outline-none"
-                  />
-                  <FileDropZone
-                    label="Attach Files for JD A"
-                    files={jdAFiles}
-                    onAddFiles={(incoming) =>
-                      setJdAFiles((prev) => [...prev, ...incoming])
-                    }
-                    onRemoveFile={(idx) =>
-                      setJdAFiles((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                  />
-                </div>
 
-                <div className="space-y-3">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#0D9488]">
-                    Job Description B
-                  </label>
-                  <textarea
-                    rows={5}
-                    value={jdBText}
-                    onChange={(e) => setJdBText(e.target.value)}
-                    placeholder="Paste JD B text here..."
-                    className="w-full rounded-2xl border border-[#0D9488]/25 bg-white/80 p-3.5 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0D9488] focus:bg-white/95 focus:outline-none"
-                  />
-                  <FileDropZone
-                    label="Attach Files for JD B"
-                    files={jdBFiles}
-                    onAddFiles={(incoming) =>
-                      setJdBFiles((prev) => [...prev, ...incoming])
-                    }
-                    onRemoveFile={(idx) =>
-                      setJdBFiles((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                  />
-                </div>
-              </div>
-            )}
-
-            {extractError && (
-              <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/95 px-4 py-3 text-xs font-medium text-red-700">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{extractError}</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-xs text-slate-600">
-                Powered by Gemini structured extraction • Supports multi-file PDF,
-                DOCX, Images, and Text
-              </p>
               <button
-                type="submit"
-                disabled={isScanning}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#0D9488] px-5 py-3 text-xs font-semibold text-white shadow-md transition hover:opacity-95 disabled:opacity-60"
+                type="button"
+                onClick={() => setActiveView('extractor')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-700/20 bg-white/85 px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white"
               >
-                {isScanning ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>
-                      {mode === 'compare' ? 'Comparing JDs…' : 'Extracting Skills…'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-4 w-4" />
-                    <span>
-                      {mode === 'compare' ? 'Compare 2 JDs' : 'Extract Skills'}
-                    </span>
-                  </>
-                )}
+                <ArrowLeft className="h-3.5 w-3.5 text-[#0284C7]" />
+                <span>Back to Extractor</span>
               </button>
             </div>
-          </form>
 
-          {activeResult && (
-            <section className="space-y-6 pt-2">
-              <div className="glass-card-item p-5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1.5">
-                    {activeResultMode === 'compare' ? (
-                      <>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
-                            {activeResult.jd_a_title || 'JD A'}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-500">
-                            vs
-                          </span>
-                          <span className="rounded-full bg-[#CCFBF1] px-2.5 py-0.5 text-xs font-bold text-[#0D9488]">
-                            {activeResult.jd_b_title || 'JD B'}
-                          </span>
-                          <span className="tabular-nums rounded-full bg-[#ECFDF5] px-3 py-0.5 text-xs font-bold text-[#059669]">
-                            {activeResult.overlap_percentage ?? 0}% Overlap
-                          </span>
-                        </div>
-                        <h2 className="font-display text-2xl font-bold text-slate-900">
-                          Role Comparison Matrix
-                        </h2>
-                        {activeResult.comparison_verdict && (
-                          <p className="max-w-3xl text-sm leading-relaxed text-slate-700">
-                            {activeResult.comparison_verdict}
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <h2 className="font-display text-2xl font-bold text-slate-900">
-                          {activeResult.job_title || 'Extracted Role'}
-                        </h2>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activeResult.seniority && (
-                            <span className="rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-semibold text-[#0284C7]">
-                              {activeResult.seniority}
-                            </span>
-                          )}
-                          {activeResult.company_or_domain && (
-                            <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#059669]">
-                              {activeResult.company_or_domain}
-                            </span>
-                          )}
-                        </div>
-                        {activeResult.role_summary && (
-                          <p className="max-w-3xl pt-1 text-sm leading-relaxed text-slate-700">
-                            {activeResult.role_summary}
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => exportToDocx(activeResultMode, activeResult)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-700/20 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
-                    >
-                      <FileDown className="h-3.5 w-3.5 text-[#0284C7]" />
-                      <span>Export .DOCX</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => exportToPdf(activeResultMode, activeResult)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#059669]/25 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
-                    >
-                      <FileDown className="h-3.5 w-3.5 text-[#059669]" />
-                      <span>Export .PDF</span>
-                    </button>
-                  </div>
+            <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
+              <div className="glass-card-item space-y-3 p-5 md:col-span-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                  <Mail className="h-4 w-4" />
+                  <span>Signed-In Account Details</span>
                 </div>
-
-                <div className="mt-4">
-                  <ReadinessBar
-                    readiness={readiness}
-                    userMode={prefs.user_mode}
-                    targetRole={prefs.target_role}
-                  />
+                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Email Address
+                    </p>
+                    <p className="mt-1 break-all font-semibold text-slate-900">
+                      {user?.email || 'Guest Demo (No email login)'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Storage Scope
+                    </p>
+                    <p className="mt-1 font-semibold text-slate-900">
+                      {user
+                        ? 'Supabase + User-Scoped Browser Cache'
+                        : 'Guest Browser Cache Only'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Workspace Mode & Target Role
+                    </p>
+                    <p className="mt-1 font-semibold text-slate-900">
+                      {prefs.user_mode === 'placement_coordinator'
+                        ? 'Placement Cell'
+                        : 'Student'}{' '}
+                      • {prefs.target_role}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      User ID
+                    </p>
+                    <p className="mt-1 break-all font-mono text-[11px] text-slate-700">
+                      {user?.id || 'guest-session'}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              {activeResultMode === 'compare' ? (
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#0284C7]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0284C7]">
-                        Unique to JD A
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
-                        {(activeResult.unique_to_jd_a || []).length}
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {(activeResult.unique_to_jd_a || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`a-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#0284C7"
-                          badgeBg="#E0F2FE"
-                          badgeText="#0284C7"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                        />
-                      ))}
-                    </div>
+              <div className="glass-card-item flex flex-col justify-between space-y-4 p-5">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0D9488]">
+                    <Database className="h-4 w-4" />
+                    <span>Account Controls</span>
                   </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#059669]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#059669]">
-                        Common Skills
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-bold text-[#059669]">
-                        {(activeResult.common_skills || []).length}
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {(activeResult.common_skills || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`c-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#059669"
-                          badgeBg="#DCFCE7"
-                          badgeText="#059669"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                          isCompareCommon
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#0D9488]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0D9488]">
-                        Unique to JD B
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-[#CCFBF1] px-2.5 py-0.5 text-xs font-bold text-[#0D9488]">
-                        {(activeResult.unique_to_jd_b || []).length}
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {(activeResult.unique_to_jd_b || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`b-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#0D9488"
-                          badgeBg="#CCFBF1"
-                          badgeText="#0D9488"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                        />
-                      ))}
-                    </div>
-                  </div>
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    You have{' '}
+                    <strong className="text-slate-900">
+                      {historyItems.length}
+                    </strong>{' '}
+                    saved extraction(s) and{' '}
+                    <strong className="text-slate-900">
+                      {prefs.known_skills.length}
+                    </strong>{' '}
+                    known skills configured.
+                  </p>
                 </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(true)}
+                    className="w-full rounded-xl border border-cyan-700/20 bg-white/90 px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white"
+                  >
+                    Edit Known Skills & Role
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearCurrentUserHistory}
+                    className="w-full rounded-xl border border-red-200 bg-red-50/80 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                  >
+                    Clear This Account’s History
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="w-full rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section className="glass-card-item space-y-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    History for {user?.email || 'Guest Demo'}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Only extractions belonging to this active account are listed
+                    here.
+                  </p>
+                </div>
+                <span className="tabular-nums rounded-full bg-[#E0F2FE] px-3 py-1 text-xs font-bold text-[#0284C7]">
+                  {historyItems.length} items
+                </span>
+              </div>
+
+              {historyItems.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No saved extractions for this account yet. Run an extraction on
+                  the Single JD or Compare 2 JDs tab to build your history.
+                </p>
               ) : (
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#0284C7]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0284C7]">
-                        Non-Negotiables
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
-                        {(activeResult.non_negotiables || []).length}
-                      </span>
+                <div className="space-y-2.5">
+                  {historyItems.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        setActiveView('extractor')
+                        setActiveResult(item.result)
+                        setActiveResultMode(item.mode || 'single')
+                        setMode(item.mode || 'single')
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setActiveView('extractor')
+                          setActiveResult(item.result)
+                          setActiveResultMode(item.mode || 'single')
+                          setMode(item.mode || 'single')
+                        }
+                      }}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white/85 px-4 py-3 transition hover:border-[#0284C7]/40 hover:bg-white"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {item.mode === 'compare' ? '2-JD Compare' : 'Single JD'}
+                          {item.created_at
+                            ? ` • ${new Date(item.created_at).toLocaleString()}`
+                            : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => deleteHistoryEntry(item.id, e)}
+                        className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600"
+                        title="Delete entry"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
-                    <div className="space-y-3">
-                      {(activeResult.non_negotiables || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`nn-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#0284C7"
-                          badgeBg="#E0F2FE"
-                          badgeText="#0284C7"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#D97706]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#D97706]">
-                        Negotiables / Preferred
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-[#D97706]">
-                        {(activeResult.negotiables || []).length}
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {(activeResult.negotiables || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`neg-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#D97706"
-                          badgeBg="#FEF3C7"
-                          badgeText="#B45309"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-[#059669]/25 pb-2">
-                      <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#059669]">
-                        Soft Skills
-                      </h3>
-                      <span className="tabular-nums rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-bold text-[#059669]">
-                        {(activeResult.soft_skills || []).length}
-                      </span>
-                    </div>
-                    <div className="space-y-3">
-                      {(activeResult.soft_skills || []).map((skill, idx) => (
-                        <TiltSkillCard
-                          key={`soft-${skill.name}-${idx}`}
-                          skill={skill}
-                          accentColor="#059669"
-                          badgeBg="#DCFCE7"
-                          badgeText="#059669"
-                          matched={isSkillMatched(skill.name, prefs.known_skills)}
-                        />
-                      ))}
-                    </div>
-                  </div>
+                  ))}
                 </div>
               )}
             </section>
-          )}
-        </main>
+          </main>
+        ) : (
+          <main className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-4 py-8 sm:px-8">
+            <section className="space-y-4">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#06B6D4]/30 bg-white/80 px-3 py-1 text-xs font-semibold text-[#0284C7] shadow-2xs">
+                <Sparkles className="h-3.5 w-3.5 text-[#0D9488]" />
+                <span>Structured Skill Extraction</span>
+              </span>
+
+              <h1 className="font-display text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                Extract & Prioritize Every JD Skill
+              </h1>
+
+              <p className="max-w-2xl text-sm leading-relaxed text-slate-700">
+                Upload PDFs, DOCX files, screenshots, or paste job descriptions.
+                Click any extracted 3D card to inspect its verbatim{' '}
+                <code className="rounded bg-white/85 px-1.5 py-0.5 text-xs font-semibold text-[#0284C7]">
+                  evidence_quote
+                </code>{' '}
+                and export polished DOCX or PDF reports.
+              </p>
+
+              <CapabilityBadges compact />
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-xs font-semibold text-slate-600">
+                  Quick-load sample:
+                </span>
+                {SAMPLE_JDS.map((sample, idx) => (
+                  <div key={sample.id} className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleLoadSample(sample, idx === 0 ? 'A' : 'B')
+                      }
+                      className="rounded-xl border border-cyan-700/20 bg-white/85 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs transition hover:border-[#0284C7] hover:bg-white"
+                    >
+                      {sample.label}
+                    </button>
+                    {mode === 'compare' && (
+                      <button
+                        type="button"
+                        onClick={() => handleLoadSample(sample, 'B')}
+                        className="rounded-xl border border-[#0D9488]/25 bg-[#ECFDF5]/85 px-2.5 py-1.5 text-[11px] font-semibold text-[#0D9488] transition hover:bg-[#DCFCE7]"
+                        title={`Load ${sample.label} into JD B`}
+                      >
+                        as JD B
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <form onSubmit={handleExtract} className="space-y-5">
+              {mode === 'single' ? (
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Paste Job Description Text
+                    </label>
+                    <textarea
+                      rows={7}
+                      value={singleText}
+                      onChange={(e) => setSingleText(e.target.value)}
+                      placeholder="Paste role overview, requirements, and qualifications here..."
+                      className="w-full rounded-2xl border border-cyan-700/20 bg-white/80 p-4 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white/95 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Or Upload Multi-Format Files
+                    </label>
+                    <FileDropZone
+                      label="Attach Job Description Files"
+                      files={singleFiles}
+                      onAddFiles={(incoming) =>
+                        setSingleFiles((prev) => [...prev, ...incoming])
+                      }
+                      onRemoveFile={(idx) =>
+                        setSingleFiles((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                      Job Description A
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={jdAText}
+                      onChange={(e) => setJdAText(e.target.value)}
+                      placeholder="Paste JD A text here..."
+                      className="w-full rounded-2xl border border-cyan-700/20 bg-white/80 p-3.5 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0284C7] focus:bg-white/95 focus:outline-none"
+                    />
+                    <FileDropZone
+                      label="Attach Files for JD A"
+                      files={jdAFiles}
+                      onAddFiles={(incoming) =>
+                        setJdAFiles((prev) => [...prev, ...incoming])
+                      }
+                      onRemoveFile={(idx) =>
+                        setJdAFiles((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#0D9488]">
+                      Job Description B
+                    </label>
+                    <textarea
+                      rows={5}
+                      value={jdBText}
+                      onChange={(e) => setJdBText(e.target.value)}
+                      placeholder="Paste JD B text here..."
+                      className="w-full rounded-2xl border border-[#0D9488]/25 bg-white/80 p-3.5 text-xs leading-relaxed text-slate-900 shadow-2xs placeholder:text-slate-400 focus:border-[#0D9488] focus:bg-white/95 focus:outline-none"
+                    />
+                    <FileDropZone
+                      label="Attach Files for JD B"
+                      files={jdBFiles}
+                      onAddFiles={(incoming) =>
+                        setJdBFiles((prev) => [...prev, ...incoming])
+                      }
+                      onRemoveFile={(idx) =>
+                        setJdBFiles((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {extractError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50/95 px-4 py-3 text-xs font-medium text-red-700">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{extractError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p className="text-xs text-slate-600">
+                  Powered by Gemini structured extraction • Supports multi-file PDF,
+                  DOCX, Images, and Text
+                </p>
+                <button
+                  type="submit"
+                  disabled={isScanning}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0284C7] to-[#0D9488] px-5 py-3 text-xs font-semibold text-white shadow-md transition hover:opacity-95 disabled:opacity-60"
+                >
+                  {isScanning ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>
+                        {mode === 'compare' ? 'Comparing JDs…' : 'Extracting Skills…'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      <span>
+                        {mode === 'compare' ? 'Compare 2 JDs' : 'Extract Skills'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
+            {activeResult && (
+              <section className="space-y-6 pt-2">
+                <div className="glass-card-item p-5 sm:p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1.5">
+                      {activeResultMode === 'compare' ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
+                              {activeResult.jd_a_title || 'JD A'}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500">
+                              vs
+                            </span>
+                            <span className="rounded-full bg-[#CCFBF1] px-2.5 py-0.5 text-xs font-bold text-[#0D9488]">
+                              {activeResult.jd_b_title || 'JD B'}
+                            </span>
+                            <span className="tabular-nums rounded-full bg-[#ECFDF5] px-3 py-0.5 text-xs font-bold text-[#059669]">
+                              {activeResult.overlap_percentage ?? 0}% Overlap
+                            </span>
+                          </div>
+                          <h2 className="font-display text-2xl font-bold text-slate-900">
+                            Role Comparison Matrix
+                          </h2>
+                          {activeResult.comparison_verdict && (
+                            <p className="max-w-3xl text-sm leading-relaxed text-slate-700">
+                              {activeResult.comparison_verdict}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <h2 className="font-display text-2xl font-bold text-slate-900">
+                            {activeResult.job_title || 'Extracted Role'}
+                          </h2>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {activeResult.seniority && (
+                              <span className="rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-semibold text-[#0284C7]">
+                                {activeResult.seniority}
+                              </span>
+                            )}
+                            {activeResult.company_or_domain && (
+                              <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#059669]">
+                                {activeResult.company_or_domain}
+                              </span>
+                            )}
+                          </div>
+                          {activeResult.role_summary && (
+                            <p className="max-w-3xl pt-1 text-sm leading-relaxed text-slate-700">
+                              {activeResult.role_summary}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => exportToDocx(activeResultMode, activeResult)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-700/20 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
+                      >
+                        <FileDown className="h-3.5 w-3.5 text-[#0284C7]" />
+                        <span>Export .DOCX</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportToPdf(activeResultMode, activeResult)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#059669]/25 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-50"
+                      >
+                        <FileDown className="h-3.5 w-3.5 text-[#059669]" />
+                        <span>Export .PDF</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-4">
+                    <ReadinessBar
+                      readiness={readiness}
+                      userMode={prefs.user_mode}
+                      targetRole={prefs.target_role}
+                    />
+                  </div>
+                </div>
+
+                {activeResultMode === 'compare' ? (
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#0284C7]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                          Unique to JD A
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
+                          {(activeResult.unique_to_jd_a || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.unique_to_jd_a || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`a-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#0284C7"
+                            badgeBg="#E0F2FE"
+                            badgeText="#0284C7"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#059669]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#059669]">
+                          Common Skills
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-bold text-[#059669]">
+                          {(activeResult.common_skills || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.common_skills || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`c-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#059669"
+                            badgeBg="#DCFCE7"
+                            badgeText="#059669"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                            isCompareCommon
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#0D9488]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0D9488]">
+                          Unique to JD B
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-[#CCFBF1] px-2.5 py-0.5 text-xs font-bold text-[#0D9488]">
+                          {(activeResult.unique_to_jd_b || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.unique_to_jd_b || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`b-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#0D9488"
+                            badgeBg="#CCFBF1"
+                            badgeText="#0D9488"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#0284C7]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                          Non-Negotiables
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-[#E0F2FE] px-2.5 py-0.5 text-xs font-bold text-[#0284C7]">
+                          {(activeResult.non_negotiables || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.non_negotiables || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`nn-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#0284C7"
+                            badgeBg="#E0F2FE"
+                            badgeText="#0284C7"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#D97706]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#D97706]">
+                          Negotiables / Preferred
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-[#D97706]">
+                          {(activeResult.negotiables || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.negotiables || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`neg-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#D97706"
+                            badgeBg="#FEF3C7"
+                            badgeText="#B45309"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#059669]/25 pb-2">
+                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#059669]">
+                          Soft Skills
+                        </h3>
+                        <span className="tabular-nums rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-xs font-bold text-[#059669]">
+                          {(activeResult.soft_skills || []).length}
+                        </span>
+                      </div>
+                      <div className="space-y-3">
+                        {(activeResult.soft_skills || []).map((skill, idx) => (
+                          <TiltSkillCard
+                            key={`soft-${skill.name}-${idx}`}
+                            skill={skill}
+                            accentColor="#059669"
+                            badgeBg="#DCFCE7"
+                            badgeText="#059669"
+                            matched={isSkillMatched(skill.name, prefs.known_skills)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+          </main>
+        )}
       </div>
 
       <AnimatePresence>
@@ -1977,3 +2224,11 @@ export function App() {
 }
 
 export default App
+```[cite: 4]
+
+### Next Steps After Pasting Into GitHub
+1. Commit this `src/App.jsx` change to `[https://github.com/Rachana-ht2007/skill_extractor](https://github.com/Rachana-ht2007/skill_extractor)` and wait for Vercel (`skillextractor-two.vercel.app`) to finish building[cite: 2, 4].
+2. Open the site, click **Account & History** in the top bar (or the user row at the bottom of the sidebar) to verify your account card and per-user history view[cite: 4].
+3. Test signing out and signing in with a second email to confirm each account's history stays separate[cite: 4].
+
+Would you like to check anything else on this page, or move on to preparing your presentation slides or demo walkthrough?
