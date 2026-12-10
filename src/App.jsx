@@ -2225,10 +2225,3 @@ export function App() {
 
 export default App
 ```[cite: 4]
-
-### Next Steps After Pasting Into GitHub
-1. Commit this `src/App.jsx` change to `[https://github.com/Rachana-ht2007/skill_extractor](https://github.com/Rachana-ht2007/skill_extractor)` and wait for Vercel (`skillextractor-two.vercel.app`) to finish building[cite: 2, 4].
-2. Open the site, click **Account & History** in the top bar (or the user row at the bottom of the sidebar) to verify your account card and per-user history view[cite: 4].
-3. Test signing out and signing in with a second email to confirm each account's history stays separate[cite: 4].
-
-Would you like to check anything else on this page, or move on to preparing your presentation slides or demo walkthrough?
