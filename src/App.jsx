@@ -43,6 +43,8 @@ import { exportToDocx, exportToPdf } from './utils/exportReports.js'
 const LOCAL_PREFS_KEY = 'glacier_skill_extractor_prefs_v1'
 
 const DEFAULT_PREFS = {
+  display_name: '',
+  bio: '',
   target_role: 'Full-Stack Software Engineer',
   user_mode: 'student',
   known_skills: ['React', 'TypeScript', 'Node.js', 'SQL', 'Tailwind CSS'],
@@ -674,6 +676,8 @@ export function App() {
 
       if (!prefError && prefData) {
         const nextPrefs = {
+          display_name: prefData.display_name ?? DEFAULT_PREFS.display_name,
+          bio: prefData.bio ?? DEFAULT_PREFS.bio,
           target_role: prefData.target_role || DEFAULT_PREFS.target_role,
           user_mode: prefData.user_mode || DEFAULT_PREFS.user_mode,
           known_skills: Array.isArray(prefData.known_skills)
@@ -754,6 +758,8 @@ export function App() {
       const { error } = await supabase.from('user_preferences').upsert(
         {
           user_id: user.id,
+          display_name: nextPrefs.display_name || '',
+          bio: nextPrefs.bio || '',
           target_role: nextPrefs.target_role,
           user_mode: nextPrefs.user_mode,
           known_skills: nextPrefs.known_skills,
@@ -1390,7 +1396,7 @@ export function App() {
               title="Open Account & User History page"
             >
               <p className="truncate text-xs font-semibold text-slate-800">
-                {user ? user.email : 'Guest Demo'}
+                {prefs.display_name || (user ? user.email : 'Guest Demo')}
               </p>
               <p className="text-[11px] font-medium text-[#0284C7]">
                 {activeView === 'account'
@@ -1489,8 +1495,11 @@ export function App() {
                   <span>User Profile & Private History</span>
                 </span>
                 <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-slate-900">
-                  Account & Saved Extractions
+                  {prefs.display_name || 'Account & Saved Extractions'}
                 </h1>
+                {prefs.bio && (
+                  <p className="mt-1 text-xs text-slate-600">{prefs.bio}</p>
+                )}
               </div>
 
               <button
@@ -1504,49 +1513,89 @@ export function App() {
             </div>
 
             <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
-              <div className="glass-card-item space-y-3 p-5 md:col-span-2">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0284C7]">
-                  <Mail className="h-4 w-4" />
-                  <span>Signed-In Account Details</span>
+              <div className="glass-card-item space-y-4 p-5 md:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0284C7]">
+                    <Mail className="h-4 w-4" />
+                    <span>Basic Account Details</span>
+                  </div>
+                  {prefsStatus && (
+                    <span className="rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                      {prefsStatus}
+                    </span>
+                  )}
                 </div>
-                <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
+
+                <div className="grid grid-cols-1 gap-3.5 text-xs sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Display Name
+                    </label>
+                    <input
+                      type="text"
+                      value={prefs.display_name || ''}
+                      onChange={(e) =>
+                        savePreferences({ ...prefs, display_name: e.target.value })
+                      }
+                      placeholder="Enter your name"
+                      className="w-full rounded-xl border border-slate-300 bg-white/90 px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200/80 bg-white/75 px-3.5 py-2">
                     <p className="text-[11px] font-semibold text-slate-500">
                       Email Address
                     </p>
-                    <p className="mt-1 break-all font-semibold text-slate-900">
-                      {user?.email || 'Guest Demo (No email login)'}
+                    <p className="mt-0.5 break-all text-xs font-semibold text-slate-900">
+                      {user?.email || 'Guest Demo'}
                     </p>
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      Storage Scope
-                    </p>
-                    <p className="mt-1 font-semibold text-slate-900">
-                      {user
-                        ? 'Supabase + User-Scoped Browser Cache'
-                        : 'Guest Browser Cache Only'}
-                    </p>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Target Role
+                    </label>
+                    <input
+                      type="text"
+                      value={prefs.target_role || ''}
+                      onChange={(e) =>
+                        savePreferences({ ...prefs, target_role: e.target.value })
+                      }
+                      placeholder="e.g., AI / Full-Stack Engineer"
+                      className="w-full rounded-xl border border-slate-300 bg-white/90 px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                    />
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      Workspace Mode & Target Role
-                    </p>
-                    <p className="mt-1 font-semibold text-slate-900">
-                      {prefs.user_mode === 'placement_coordinator'
-                        ? 'Placement Cell'
-                        : 'Student'}{' '}
-                      • {prefs.target_role}
-                    </p>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Workspace Mode
+                    </label>
+                    <select
+                      value={prefs.user_mode || 'student'}
+                      onChange={(e) =>
+                        savePreferences({ ...prefs, user_mode: e.target.value })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white/90 px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                    >
+                      <option value="student">Student</option>
+                      <option value="placement_coordinator">Placement Cell</option>
+                    </select>
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5">
-                    <p className="text-[11px] font-semibold text-slate-500">
-                      User ID
-                    </p>
-                    <p className="mt-1 break-all font-mono text-[11px] text-slate-700">
-                      {user?.id || 'guest-session'}
-                    </p>
-                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                    Short Bio / Headline
+                  </label>
+                  <input
+                    type="text"
+                    value={prefs.bio || ''}
+                    onChange={(e) =>
+                      savePreferences({ ...prefs, bio: e.target.value })
+                    }
+                    placeholder="e.g., 3rd-year AIML student building full-stack & AI tools"
+                    className="w-full rounded-xl border border-slate-300 bg-white/90 px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-[#0284C7] focus:outline-none"
+                  />
                 </div>
               </div>
 
@@ -1599,7 +1648,7 @@ export function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div>
                   <h2 className="font-display text-lg font-bold text-slate-900">
-                    History for {user?.email || 'Guest Demo'}
+                    History for {prefs.display_name || user?.email || 'Guest Demo'}
                   </h2>
                   <p className="text-xs text-slate-600">
                     Only extractions belonging to this active account are listed
