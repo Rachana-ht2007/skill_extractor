@@ -5,9 +5,7 @@ import {
 } from '../src/schemas/extractionSchemas.js'
 
 const MODELS_TO_TRY = [
-  'gemini-4-hydrogen',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
+  process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
 ]
 
 const RETRY_DELAYS_MS = [600, 1500]
@@ -54,12 +52,14 @@ const COMPARE_SYSTEM_INSTRUCTION =
   'Return strictly valid JSON matching the response schema.'
 
 function resolveMimeType(file) {
-  const declared = typeof file?.mimeType === 'string' ? file.mimeType.trim().toLowerCase() : ''
+  const declared =
+    typeof file?.mimeType === 'string' ? file.mimeType.trim().toLowerCase() : ''
   if (declared && declared !== 'application/octet-stream') {
     return declared
   }
 
-  const name = typeof file?.name === 'string' ? file.name.trim().toLowerCase() : ''
+  const name =
+    typeof file?.name === 'string' ? file.name.trim().toLowerCase() : ''
   const dotIdx = name.lastIndexOf('.')
   if (dotIdx !== -1) {
     const ext = name.slice(dotIdx)
@@ -93,7 +93,9 @@ function buildContentParts(promptText, files) {
   if (Array.isArray(files)) {
     for (const file of files) {
       if (!file || typeof file !== 'object') {
-        throw new Error('Each item in files must be an object with mimeType and data.')
+        throw new Error(
+          'Each item in files must be an object with mimeType and data.',
+        )
       }
 
       const mimeType = resolveMimeType(file)
@@ -106,7 +108,9 @@ function buildContentParts(promptText, files) {
 
       const base64Data = normalizeBase64(file.data ?? file.base64)
       if (!base64Data) {
-        throw new Error(`File "${file.name || 'unnamed'}" is missing base64 data.`)
+        throw new Error(
+          `File "${file.name || 'unnamed'}" is missing base64 data.`,
+        )
       }
 
       if (file.label || file.name) {
@@ -139,19 +143,21 @@ function parseRequestBody(body) {
   throw new Error('Invalid request body format.')
 }
 
-function isRetryableOverloadError(err) {
+function getErrorInfo(err) {
   const status = typeof err?.status === 'number' ? err.status : Number(err?.code)
   const message = String(err?.message || '').toUpperCase()
   const statusText = String(err?.statusText || '').toUpperCase()
-
-  return (
+  const isNotFound =
+    status === 404 || message.includes('404') || message.includes('NOT_FOUND')
+  const isTransient =
     status === 503 ||
     status === 429 ||
     message.includes('503') ||
     message.includes('UNAVAILABLE') ||
     message.includes('HIGH DEMAND') ||
     statusText.includes('UNAVAILABLE')
-  )
+
+  return { isNotFound, isTransient }
 }
 
 function sleep(ms) {
@@ -179,14 +185,14 @@ async function generateWithFallback(ai, requestConfig) {
         return JSON.parse(rawText)
       } catch (err) {
         lastError = err
-        const retryable = isRetryableOverloadError(err)
+        const { isNotFound, isTransient } = getErrorInfo(err)
 
-        if (retryable && attempt < RETRY_DELAYS_MS.length) {
+        if (isTransient && attempt < RETRY_DELAYS_MS.length) {
           await sleep(RETRY_DELAYS_MS[attempt])
           continue
         }
 
-        if (retryable && modelIndex < MODELS_TO_TRY.length - 1) {
+        if ((isTransient || isNotFound) && modelIndex < MODELS_TO_TRY.length - 1) {
           break
         }
 
